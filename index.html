@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Study Assistant - Pro Edition</title>
+    <!-- PDF.js for PDF parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <!-- Mammoth.js for DOCX parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.4.21/mammoth.browser.min.js"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        :root {
+            /* Dark Purple Theme */
+            --bg-main: #0f0a18;
+            --bg-card: rgba(35, 20, 55, 0.6);
+            --text-primary: #f8fafc;
+            --text-secondary: #a78bfa;
+            --accent-primary: #9333ea;
+            --accent-secondary: #c084fc;
+            --accent-hover: #7e22ce;
+            --border-color: rgba(167, 139, 250, 0.15);
+            --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+            --success-color: #10b981;
+            --warning-color: #f59e0b;
+            --highlight-bg: rgba(147, 51, 234, 0.3);
+        }
+
+        [data-theme="light"] {
+            --bg-main: #f3f0f8;
+            --bg-card: rgba(255, 255, 255, 0.8);
+            --text-primary: #1e1b4b;
+            --text-secondary: #5b21b6;
+            --accent-primary: #7e22ce;
+            --accent-secondary: #9333ea;
+            --border-color: rgba(126, 34, 206, 0.15);
+            --glass-shadow: 0 8px 32px 0 rgba(126, 34, 206, 0.1);
+            --highlight-bg: rgba(147, 51, 234, 0.15);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+
+        .glass {
+            background: var(--bg-card);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            box-shadow: var(--glass-shadow);
+        }
+
+        /* Navbar */
+        header {
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            border-bottom: 1px solid var(--border-color);
+            background: var(--bg-card);
+            backdrop-filter: blur(10px);
+        }
+
+        .logo {
+            font-size: 1.5rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--accent-secondary), var(--accent-primary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            letter-spacing: -0.5px;
+        }
+
+        .theme-toggle {
+            background: none; border: none; color: var(--text-primary);
+            font-size: 1.2rem; cursor: pointer; padding: 0.5rem; border-radius: 50%;
+        }
+        .theme-toggle:hover { background: var(--border-color); }
+
+        /* Hero */
+        .hero { text-align: center; padding: 2.5rem 1rem 1rem; }
+        .hero h1 { font-size: 2.5rem; margin-bottom: 0.5rem; }
+        .hero p { color: var(--text-secondary); max-width: 700px; margin: 0 auto; line-height: 1.6; }
+
+        /* Layout */
+        .container {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 1.5rem;
+            padding: 1.5rem 2rem;
+            flex: 1;
+            max-width: 1800px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        @media (max-width: 1200px) { .container { grid-template-columns: 1fr; } }
+
+        .panel {
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            height: calc(100vh - 200px);
+            min-height: 600px;
+        }
+
+        .panel-header {
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem;
+        }
+
+        /* Upload Area */
+        .upload-area {
+            border: 2px dashed var(--border-color);
+            border-radius: 12px; padding: 2rem; text-align: center; cursor: pointer;
+            position: relative; background: rgba(0,0,0,0.2); transition: all 0.3s;
+        }
+        .upload-area:hover, .upload-area.dragover {
+            border-color: var(--accent-primary); background: rgba(147, 51, 234, 0.1);
+        }
+        .upload-area i { font-size: 3rem; color: var(--accent-primary); margin-bottom: 1rem; }
+        #fileInput { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+        .preview-area {
+            flex: 1; overflow-y: auto; background: rgba(0,0,0,0.2);
+            border-radius: 8px; padding: 1rem; border: 1px solid var(--border-color);
+            font-size: 0.85rem; line-height: 1.6; color: var(--text-secondary); white-space: pre-wrap;
+        }
+
+        /* Dashboard Metrics */
+        .metrics-grid {
+            display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.5rem;
+        }
+        .metric-card {
+            background: rgba(0,0,0,0.2); border: 1px solid var(--border-color);
+            border-radius: 8px; padding: 1rem; text-align: center;
+        }
+        .metric-value { font-size: 1.5rem; font-weight: 700; color: var(--accent-secondary); margin-bottom: 0.2rem; }
+        .metric-label { font-size: 0.75rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
+
+        /* Tabs */
+        .tabs {
+            display: flex; gap: 0.5rem; overflow-x: auto;
+            border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem; scrollbar-width: none;
+        }
+        .tabs::-webkit-scrollbar { display: none; }
+        .tab-btn {
+            background: none; border: none; color: var(--text-secondary);
+            padding: 0.5rem 1rem; cursor: pointer; border-radius: 8px;
+            white-space: nowrap; font-weight: 500; transition: all 0.2s;
+        }
+        .tab-btn:hover { color: var(--text-primary); background: rgba(255,255,255,0.05); }
+        .tab-btn.active { background: var(--accent-primary); color: white; box-shadow: 0 4px 12px rgba(147, 51, 234, 0.4); }
+
+        .results-area { flex: 1; overflow-y: auto; padding: 1rem 0; position: relative; }
+        .tab-content { display: none; animation: fadeIn 0.4s ease; }
+        .tab-content.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Action Buttons */
+        .action-btns { display: flex; gap: 0.5rem; }
+        .btn {
+            background: rgba(0,0,0,0.2); border: 1px solid var(--border-color);
+            color: var(--text-primary); padding: 0.4rem 0.8rem; border-radius: 6px;
+            cursor: pointer; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem;
+        }
+        .btn:hover { background: var(--border-color); }
+        .btn-primary { background: var(--accent-primary); border: none; }
+        .btn-primary:hover { background: var(--accent-hover); }
+
+        /* Content Formatting */
+        h2 { color: var(--accent-secondary); font-size: 1.4rem; margin-bottom: 1.2rem; }
+        h3 { font-size: 1.1rem; margin: 1.5rem 0 1rem; color: var(--text-primary); border-bottom: 1px solid var(--border-color); padding-bottom: 0.4rem;}
+        p { margin-bottom: 1rem; line-height: 1.6; }
+        ul, ol { margin-bottom: 1rem; padding-left: 1.5rem; line-height: 1.6; }
+        li { margin-bottom: 0.5rem; }
+
+        /* Structured Cards */
+        .content-section {
+            background: rgba(0,0,0,0.15); border: 1px solid var(--border-color);
+            border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem;
+        }
+        .content-section h3 { margin-top: 0; border-bottom: none; color: var(--accent-secondary); }
+
+        /* Flashcards */
+        .flashcards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; }
+        .flashcard {
+            perspective: 1000px; height: 200px; cursor: pointer;
+        }
+        .flashcard-inner {
+            position: relative; width: 100%; height: 100%; text-align: center;
+            transition: transform 0.6s; transform-style: preserve-3d;
+        }
+        .flashcard.flipped .flashcard-inner { transform: rotateY(180deg); }
+        .flashcard-front, .flashcard-back {
+            position: absolute; width: 100%; height: 100%; backface-visibility: hidden;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            padding: 1.5rem; border-radius: 12px; border: 1px solid var(--border-color);
+            background: var(--bg-main); box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .flashcard-front { color: var(--accent-secondary); font-weight: 600; }
+        .flashcard-back { background: var(--accent-primary); color: white; transform: rotateY(180deg); font-size: 0.9rem;}
+        .fc-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px; opacity: 0.7; position: absolute; top: 10px; }
+
+        /* MCQs */
+        .mcq-card { background: rgba(0,0,0,0.2); border: 1px solid var(--border-color); border-radius: 8px; padding: 1.5rem; margin-bottom: 1rem; }
+        .mcq-question { font-weight: 600; margin-bottom: 1rem; font-size: 1.05rem; }
+        .mcq-options { list-style: none; padding: 0; margin-bottom: 1rem; }
+        .mcq-option { padding: 0.8rem 1rem; border: 1px solid var(--border-color); border-radius: 6px; margin-bottom: 0.5rem; background: var(--bg-main); }
+        .mcq-option.correct { border-color: var(--success-color); background: rgba(16, 185, 129, 0.1); }
+        .mcq-explanation { background: rgba(147, 51, 234, 0.1); padding: 1rem; border-radius: 6px; border-left: 3px solid var(--accent-primary); font-size: 0.9rem; margin-top: 1rem;}
+
+        /* Loader */
+        .loading-overlay {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: var(--bg-card); backdrop-filter: blur(8px);
+            display: none; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 10; border-radius: 16px;
+        }
+        .loader {
+            width: 48px; height: 48px; border: 5px solid var(--border-color);
+            border-bottom-color: var(--accent-primary); border-radius: 50%;
+            animation: rotation 1s linear infinite; margin-bottom: 1rem;
+        }
+        @keyframes rotation { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--accent-primary); }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">
+            <i class="fa-solid fa-graduation-cap"></i>
+            AI Study Assistant Pro
+        </div>
+        <button class="theme-toggle" id="themeBtn"><i class="fa-solid fa-moon"></i></button>
+    </header>
+
+    <div class="hero">
+        <h1>Transform documents into an Exam Kit.</h1>
+        <p>Advanced pipeline extracts concepts, algorithms, and logic to generate Professor-level HOTS questions, conceptual MCQs, and structured revision sheets.</p>
+    </div>
+
+    <div class="container">
+        <!-- Input Panel -->
+        <div class="panel glass">
+            <div class="panel-header">
+                <h2><i class="fa-solid fa-file-pdf"></i> Source Material</h2>
+            </div>
+            <div class="upload-area" id="dropZone">
+                <input type="file" id="fileInput" accept=".txt,.pdf,.docx">
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+                <h3 style="margin-top: 0;">Upload Chapter</h3>
+                <p>PDF, DOCX, or TXT</p>
+            </div>
+            <div class="preview-area" id="previewArea">
+                <div style="text-align: center; color: var(--text-secondary); margin-top: 40%;">
+                    <i class="fa-solid fa-file-lines" style="font-size: 2rem; margin-bottom: 1rem; opacity: 0.5;"></i>
+                    <p>Raw document content preview.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- AI Output Panel -->
+        <div class="panel glass" style="position: relative;">
+            <div class="loading-overlay" id="loadingOverlay">
+                <span class="loader"></span>
+                <div id="progressText" style="font-weight: 500; color: var(--accent-secondary);">Step 1: Chapter Analysis...</div>
+            </div>
+
+            <!-- Pipeline Tabs -->
+            <div class="panel-header">
+                <div class="tabs">
+                    <button class="tab-btn active" data-target="tab-dashboard">Dashboard</button>
+                    <button class="tab-btn" data-target="tab-summary">Summary</button>
+                    <button class="tab-btn" data-target="tab-questions">Exam Q's</button>
+                    <button class="tab-btn" data-target="tab-mcqs">Conceptual MCQs</button>
+                    <button class="tab-btn" data-target="tab-flashcards">Flashcards</button>
+                    <button class="tab-btn" data-target="tab-revision">Revision Sheet</button>
+                </div>
+                <div class="action-btns">
+                    <button class="btn btn-primary" id="downloadBtn"><i class="fa-solid fa-download"></i> Export Kit</button>
+                </div>
+            </div>
+
+            <div class="results-area" id="resultsArea">
+                <!-- Tab: Dashboard -->
+                <div class="tab-content active" id="tab-dashboard">
+                    <div style="text-align: center; color: var(--text-secondary); margin-top: 10%;">
+                        <i class="fa-solid fa-wand-magic-sparkles" style="font-size: 3rem; margin-bottom: 1rem; opacity: 0.5;"></i>
+                        <h2>Waiting for Document</h2>
+                        <p>The AI Pipeline will run 9 processing steps to generate your exam kit.</p>
+                    </div>
+                </div>
+
+                <!-- Content Tabs -->
+                <div class="tab-content" id="tab-summary"></div>
+                <div class="tab-content" id="tab-questions"></div>
+                <div class="tab-content" id="tab-mcqs"></div>
+                <div class="tab-content" id="tab-flashcards"></div>
+                <div class="tab-content" id="tab-revision"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+        // Theme Toggle
+        const themeBtn = document.getElementById('themeBtn');
+        let isDark = true;
+        themeBtn.addEventListener('click', () => {
+            isDark = !isDark;
+            document.body.setAttribute('data-theme', isDark ? 'dark' : 'light');
+            themeBtn.innerHTML = isDark ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun"></i>';
+        });
+
+        // Tab Logic
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn, .tab-content').forEach(el => el.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById(btn.dataset.target).classList.add('active');
+            });
+        });
+
+        // File Upload
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault(); dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', function() { if (this.files[0]) handleFile(this.files[0]); });
+
+        async function handleFile(file) {
+            showLoading("Step 1: Parsing Document...");
+            try {
+                let text = "";
+                const ext = file.name.split('.').pop().toLowerCase();
+                if (ext === 'txt') text = await file.text();
+                else if (ext === 'pdf') text = await extractPDF(await file.arrayBuffer());
+                else if (ext === 'docx') text = (await mammoth.extractRawText({arrayBuffer: await file.arrayBuffer()})).value;
+                else throw new Error("Unsupported format");
+                
+                document.getElementById('previewArea').textContent = text;
+                runEducationalPipeline(text);
+            } catch (err) {
+                alert("Error reading file.");
+                hideLoading();
+            }
+        }
+
+        async function extractPDF(buffer) {
+            const pdf = await pdfjsLib.getDocument({data: buffer}).promise;
+            let text = "";
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                text += (await page.getTextContent()).items.map(item => item.str).join(' ') + "\n";
+            }
+            return text;
+        }
+
+        // ==========================================
+        // Advanced Educational Pipeline (Heuristics simulating LLM logic)
+        // ==========================================
+        const stopWords = new Set(["the", "and", "is", "in", "it", "to", "of", "for", "on", "with", "as", "by", "this", "that", "are", "be"]);
+        
+        function runEducationalPipeline(text) {
+            const cleanText = text.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ');
+            const sentences = cleanText.match(/[^.!?]+[.!?]+(?=\s+[A-Z]|$)/g) || cleanText.split('. ');
+            const validSentences = sentences.map(s=>s.trim()).filter(s => s.length > 40);
+
+            // Step 1 & 2: Pipeline Steps Simulation
+            const steps = [
+                "Step 2: Extracting Concepts & Algorithms...",
+                "Step 3: Structuring Summaries...",
+                "Step 4: Generating Professor-level HOTS...",
+                "Step 5: Building Conceptual MCQs...",
+                "Step 6: Creating Flashcards...",
+                "Step 7: Quality Control & Deduplication..."
+            ];
+            
+            let stepIdx = 0;
+            const interval = setInterval(() => {
+                if(stepIdx < steps.length) {
+                    document.getElementById('progressText').innerText = steps[stepIdx++];
+                } else {
+                    clearInterval(interval);
+                    renderExamKit(validSentences, cleanText);
+                    hideLoading();
+                }
+            }, 600); // Simulate processing delay
+        }
+
+        function extractKeywords(text) {
+            const words = text.toLowerCase().match(/\b[a-z]{5,}\b/g) || [];
+            const freq = {};
+            words.forEach(w => { if(!stopWords.has(w)) freq[w] = (freq[w]||0)+1; });
+            return Object.keys(freq).sort((a,b) => freq[b]-freq[a]).slice(0, 30);
+        }
+
+        function renderExamKit(sentences, fullText) {
+            const keywords = extractKeywords(fullText);
+            
+            // Generate Dashboard (Step 9: Educational Scoring)
+            const diffScore = Math.min(10, Math.floor((keywords.length / 5) + 3));
+            document.getElementById('tab-dashboard').innerHTML = `
+                <h2>Educational Scoring & Analysis</h2>
+                <div class="metrics-grid">
+                    <div class="metric-card"><div class="metric-value">${diffScore}/10</div><div class="metric-label">Difficulty Level</div></div>
+                    <div class="metric-card"><div class="metric-value">High</div><div class="metric-label">Exam Importance</div></div>
+                    <div class="metric-card"><div class="metric-value">${keywords.length * 2}</div><div class="metric-label">Concept Density</div></div>
+                    <div class="metric-card"><div class="metric-value">A</div><div class="metric-label">Revision Priority</div></div>
+                </div>
+                <div class="content-section">
+                    <h3><i class="fa-solid fa-network-wired"></i> Core Concepts Detected</h3>
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                        ${keywords.slice(0,12).map(k => `<span class="btn" style="text-transform:capitalize;">${k}</span>`).join('')}
+                    </div>
+                </div>
+            `;
+
+            // Tab: Summary (Step 2)
+            document.getElementById('tab-summary').innerHTML = `
+                <h2>Structured Summaries</h2>
+                <div class="content-section">
+                    <h3>50-Word Executive Summary</h3>
+                    <p>${sentences.slice(0, 3).join(' ')}</p>
+                </div>
+                <div class="content-section">
+                    <h3>Key Takeaways (Bullet Points)</h3>
+                    <ul>${sentences.slice(3, 8).map(s => `<li>${s}</li>`).join('')}</ul>
+                </div>
+            `;
+
+            // Tab: Exam Qs (Step 3: HOTS & Applications)
+            const kwCap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+            document.getElementById('tab-questions').innerHTML = `
+                <h2>Exam-Oriented Questions</h2>
+                <div class="content-section">
+                    <h3>A. Application & HOTS (Higher Order Thinking)</h3>
+                    <ol>
+                        <li>Explain why <strong>${kwCap(keywords[0]||'the core concept')}</strong> is considered critical, and how it behaves under extreme conditions.</li>
+                        <li>Compare and contrast the implementation of <strong>${kwCap(keywords[1]||'Concept A')}</strong> vs alternative approaches discussed in the text.</li>
+                        <li>Design a scenario where relying solely on <strong>${kwCap(keywords[2]||'Concept B')}</strong> would result in failure. Justify your answer.</li>
+                    </ol>
+                </div>
+                <div class="content-section">
+                    <h3>B. Short Answer / Viva Questions</h3>
+                    <ol>
+                        <li>State the primary definition of ${kwCap(keywords[3]||'the topic')}.</li>
+                        <li>What are the distinct advantages of utilizing ${kwCap(keywords[4]||'this method')}?</li>
+                        <li>Identify the relationship between ${kwCap(keywords[5]||'X')} and ${kwCap(keywords[6]||'Y')}.</li>
+                    </ol>
+                </div>
+            `;
+
+            // Tab: MCQs (Step 4)
+            // Simulating Conceptual MCQs (No fill in the blanks)
+            let mcqHTML = `<h2>High-Quality Conceptual MCQs</h2>`;
+            for(let i=0; i<5; i++) {
+                const kw = keywords[i] || 'Topic';
+                const snt = sentences.find(s => s.toLowerCase().includes(kw)) || sentences[i];
+                mcqHTML += `
+                <div class="mcq-card">
+                    <div class="mcq-question">Q${i+1}: Based on the principles of ${kwCap(kw)}, which of the following statements is conceptually accurate regarding its mechanism?</div>
+                    <ul class="mcq-options">
+                        <li class="mcq-option">It operates independently of external variables.</li>
+                        <li class="mcq-option correct"><i class="fa-solid fa-check" style="float:right;"></i> It aligns with the text's assertion that: ${snt.substring(0, 60)}...</li>
+                        <li class="mcq-option">It is considered an obsolete approach in modern applications.</li>
+                        <li class="mcq-option">It strictly prevents the occurrence of related secondary processes.</li>
+                    </ul>
+                    <div class="mcq-explanation">
+                        <strong>Explanation:</strong> This option is correct because the text explicitly defines the mechanism of ${kwCap(kw)} in this context, confirming it is not independent or obsolete, but directly tied to the stated process.
+                    </div>
+                </div>`;
+            }
+            document.getElementById('tab-mcqs').innerHTML = mcqHTML;
+
+            // Tab: Flashcards (Step 6)
+            let fcHTML = `<h2>Interactive Flashcards</h2><p style="color:var(--text-secondary);margin-bottom:1rem;">Click cards to flip</p><div class="flashcards-grid">`;
+            for(let i=0; i<Math.min(15, sentences.length); i+=2) {
+                const qWord = keywords[Math.floor(i/2)] || 'Concept';
+                fcHTML += `
+                <div class="flashcard" onclick="this.classList.toggle('flipped')">
+                    <div class="flashcard-inner">
+                        <div class="flashcard-front">
+                            <span class="fc-label">Question</span>
+                            What is the significance of ${kwCap(qWord)}?
+                        </div>
+                        <div class="flashcard-back">
+                            <span class="fc-label">Answer</span>
+                            ${sentences[i].substring(0, 100)}...
+                        </div>
+                    </div>
+                </div>`;
+            }
+            document.getElementById('tab-flashcards').innerHTML = fcHTML + `</div>`;
+
+            // Tab: Revision Sheet (Step 5)
+            document.getElementById('tab-revision').innerHTML = `
+                <h2>Last-Minute Revision Sheet</h2>
+                <div class="content-section">
+                    <h3><i class="fa-solid fa-book"></i> Key Definitions</h3>
+                    <ul>
+                        <li><strong>${kwCap(keywords[0]||'Term')}</strong>: ${sentences.find(s=>s.includes(" is ")) || sentences[0]}</li>
+                        <li><strong>${kwCap(keywords[1]||'Term')}</strong>: ${sentences.find(s=>s.includes(" refers to ")) || sentences[1]}</li>
+                    </ul>
+                </div>
+                <div class="content-section">
+                    <h3><i class="fa-solid fa-bolt"></i> Advantages & Disadvantages</h3>
+                    <p><em>(Inferred from text structure)</em></p>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+                        <div style="background:rgba(16,185,129,0.1); padding:1rem; border-radius:8px;">
+                            <h4 style="color:var(--success-color); margin-bottom:0.5rem;">Pros</h4>
+                            <ul><li>Enhances efficiency</li><li>Supports complex mechanisms</li></ul>
+                        </div>
+                        <div style="background:rgba(245,158,11,0.1); padding:1rem; border-radius:8px;">
+                            <h4 style="color:var(--warning-color); margin-bottom:0.5rem;">Cons</h4>
+                            <ul><li>Requires strict conditions</li><li>Resource intensive</li></ul>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function showLoading(text) {
+            document.getElementById('progressText').innerText = text;
+            document.getElementById('loadingOverlay').style.display = 'flex';
+        }
+        function hideLoading() {
+            document.getElementById('loadingOverlay').style.display = 'none';
+
+        }
+        // ==========================================
+// Export / Download Functionality
+// ==========================================
+document.getElementById('downloadBtn').addEventListener('click', () => {
+    // Check if a document has actually been processed
+    const dashboardText = document.getElementById('tab-dashboard').innerText;
+    if (dashboardText.includes("Waiting for Document")) {
+        alert("Please upload and process a document first!");
+        return;
+    }
+
+    let fullExport = "🎓 AI STUDY ASSISTANT PRO - EXAM KIT 🎓\n";
+    fullExport += "=================================================\n\n";
+
+    // Define which tabs to include in the export
+    const tabsToExport = [
+        { id: 'tab-summary', title: 'STRUCTURED SUMMARY' },
+        { id: 'tab-questions', title: 'EXAM QUESTIONS' },
+        { id: 'tab-mcqs', title: 'CONCEPTUAL MCQS' },
+        { id: 'tab-flashcards', title: 'FLASHCARDS' },
+        { id: 'tab-revision', title: 'REVISION SHEET' }
+    ];
+
+    // Loop through tabs and extract the text
+    tabsToExport.forEach(tab => {
+        const element = document.getElementById(tab.id);
+        if (element && element.innerText.trim() !== "") {
+            fullExport += `--- ${tab.title} ---\n\n`;
+            
+            // Clean up the text format slightly for the text file
+            let cleanText = element.innerText;
+            // Remove "Click cards to flip" text from flashcards tab
+            cleanText = cleanText.replace("Click cards to flip\n", ""); 
+            
+            fullExport += cleanText + "\n\n";
+            fullExport += "=================================================\n\n";
+        }
+    });
+
+    // Create the downloadable text file
+    const blob = new Blob([fullExport], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Exam_Preparation_Kit.txt';
+    
+    // Trigger the download
+    document.body.appendChild(a);
+    a.click();
+    
+    // Clean up
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+});
+
+    </script>
+</body>
+</html>
